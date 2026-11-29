@@ -63,7 +63,7 @@ kde_methods = [KDEMethod.NONE]
 
 model_modes = [ModelMode.FULL_MODEL]
 
-filter_modes = [FilterMode.EVERY_PROTEIN]
+filter_modes = [FilterMode.MULTISURF]
 
 # Setup for recursive feature elimination
 if PIPELINE_FLAG == PipelineMode.VALIDATING and VALIDATION_FLAG == ValidationMode.RECURSIVE_FEATURE_ELIMINATION:

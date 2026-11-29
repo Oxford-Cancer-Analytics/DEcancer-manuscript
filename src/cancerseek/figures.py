@@ -44,6 +44,7 @@ class Figures:
     }
     model_annotation = {
         "fullModel": "Epidemiological variables, Ω score and proteins included in the predictive algorithm.",
+        "multisurf": "intelligent protein/biomarker selection using Relief-based algorithms to identify the most informative features for cancer classification.",
         "proteinsOnly": "Only proteins expression deployed in predictive algorithm.",
     }
     filter_annotation = {
@@ -942,6 +943,7 @@ def filter_files(
             return file_path
         elif options.model_filter in [
             "fullModel_all",
+            "fullModel_multisurf",
             "proteinsOnly_all",
             "proteinsOnly_postTTest",
         ] and any(opt in options.model_filter for opt in option):

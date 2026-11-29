@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 from pandas import DataFrame
+from skrebate import MultiSURF
 from src.parameters import Parameter
 
 from .constants import ClassificationMode
@@ -172,6 +173,9 @@ class Pipeline:
         -------
             Filtered features.
         """
+        return df[:, self._post_t_test_indices(df)]
+
+    def _post_t_test_indices(self, df: np.ndarray) -> list[int]:
         union_path = (
             f"{self.base_path}/{self.cancer}/post_t_test/"
             f"{self.combos.classification_mode.value}_{self.combos.model_mode.value}_smallestSelected.xlsx"
@@ -189,9 +193,42 @@ class Pipeline:
         ]
         proteins_mask.sort()
 
-        df_filtered = np.delete(df, proteins_mask, 1)
+        return np.delete(np.arange(df.shape[1]), proteins_mask).tolist()
 
-        return df_filtered
+    def multisurf_filter(self, df: np.ndarray, y_data: np.ndarray) -> np.ndarray:
+        """Apply MultiSURF feature selection to filter proteins.
+
+        Parameters
+        ----------
+        df
+            The original set of data features (proteins).
+        y_data
+            The target labels for the samples.
+
+        Returns
+        -------
+            Filtered features after MultiSURF selection.
+        """
+        return df[:, self._multisurf_indices(df, y_data)]
+
+    def _multisurf_indices(self, df: np.ndarray, y_data: np.ndarray) -> list[int]:
+        print(f"Number of features before MultiSURF: {df.shape[1]}")
+
+        # Note: n_jobs=1 (not -1) to avoid parallelization conflicts
+        # when MultiSURF is called within the already-parallel pipeline
+        fs = MultiSURF(n_features_to_select=df.shape[1], n_jobs=1)
+        fs.fit(df, y_data)
+
+        indicies = [tf for tf in fs.top_features_ if fs.feature_importances_[tf] > 0]
+        if not indicies:
+            indicies = fs.top_features_
+
+        print(f"Number of features after MultiSURF: {len(indicies)}")
+
+        if len(indicies) > 80:
+            indicies = indicies[:80]
+
+        return [int(index) for index in indicies]
 
     def test_pipeline(
         self,
@@ -210,12 +247,17 @@ class Pipeline:
         print("THIS IS THE TESTING PIPELINE")
 
         sample_ids, x_df, y_data, y_source, y_stage = data_bundle
+        selected_indices = list(range(x_df.shape[1]))
         if self.combos.filter_mode == FilterMode.POST_T_TEST:
-            x_df = self.post_t_test(x_df)
+            selected_indices = self._post_t_test_indices(x_df)
+            x_df = x_df[:, selected_indices]
+        elif self.combos.filter_mode == FilterMode.MULTISURF:
+            selected_indices = self._multisurf_indices(x_df, y_data)
+            x_df = x_df[:, selected_indices]
         elif self.combos.filter_mode != FilterMode.EVERY_PROTEIN:
             raise ValueError(f"Unsupported testing filter mode: {self.combos.filter_mode.value}")
 
-        search.init_data(sample_ids, x_df, y_data, y_source, y_stage)
+        search.init_data(sample_ids, x_df, y_data, y_source, y_stage, selected_indices)
         results = search.run_search()
 
         savedir = (
@@ -256,6 +298,7 @@ class Pipeline:
         print("THIS IS THE VALIDATION PIELINE")
 
         sample_ids, x_df, y_data, y_source, y_stage = data_bundle
+        selected_indices = list(range(x_df.shape[1]))
 
         if self.validation.validation_flag == ValidationMode.RECURSIVE_FEATURE_ELIMINATION:
             rfe_steps = self.validation.recursive_feature_elimination(
@@ -273,14 +316,15 @@ class Pipeline:
             assert self.combos.filter_mode == FilterMode.POST_T_TEST
 
             try:
-                x_df = self.post_t_test(x_df)
+                selected_indices = self._post_t_test_indices(x_df)
+                x_df = x_df[:, selected_indices]
             except FileNotFoundError:
                 print(
                     f"Post-t-test features not found for {self.cancer} "
                     f"({self.combos.classification_mode.value}); using all features."
                 )
 
-            search.init_data(sample_ids, x_df, y_data, y_source, y_stage)
+            search.init_data(sample_ids, x_df, y_data, y_source, y_stage, selected_indices)
             results = search.run_search()
 
             savepath = f"{self.validation.result_path}/{search.model.__name__}Validation"  # type: ignore
@@ -309,15 +353,20 @@ class Pipeline:
                     proteins_mask = [self.data.features.features.index(el) for el in removed_proteins]
                     proteins_mask.sort()
                     x_df = np.delete(x_df, proteins_mask, 1)
+                    selected_indices = np.delete(selected_indices, proteins_mask).tolist()
             elif self.combos.filter_mode == FilterMode.POST_T_TEST:
                 try:
-                    x_df = self.post_t_test(x_df)
+                    selected_indices = self._post_t_test_indices(x_df)
+                    x_df = x_df[:, selected_indices]
                 except FileNotFoundError:
                     # Only the fullModel_all files are in
                     # {self.base_path}/post_t_test/
                     return
+            elif self.combos.filter_mode == FilterMode.MULTISURF:
+                selected_indices = self._multisurf_indices(x_df, y_data)
+                x_df = x_df[:, selected_indices]
 
-            search.init_data(sample_ids, x_df, y_data, y_source, y_stage)
+            search.init_data(sample_ids, x_df, y_data, y_source, y_stage, selected_indices)
             results = search.run_search()
 
             savepath = f"{self.validation.result_path}/{search.model.__name__}Validation"  # type: ignore
@@ -543,6 +592,7 @@ class Validation:
                 y_data,
                 y_source,
                 y_stage,
+                active_indices,
             )
             results = search.run_search()
             if not results:
@@ -556,6 +606,7 @@ class Validation:
             least_important = int(np.argmin(feature_importances))
             rfe_steps[step] = {
                 "protein_removed": feature_names[active_indices[least_important]],
+                "selected_feature_indices": result["selected_feature_indices"],
                 "auc": result["auc"],
                 "auc_sem": result["auc_sem"],
             }

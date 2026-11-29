@@ -43,9 +43,18 @@ The pipeline evaluates models for:
 ### Key Pipeline Configuration
 - **Cache Path**: `pipeline_cache/`
 - **Results Path**: `Results/test/` (testing) or `Results/validation/` (validation)
-- **Feature Filtering**: Post-T-Test and Every Protein approaches
+- **Feature Filtering**: MultiSURF, post-t-test, RFE and all-feature options
 - **Parallelization**: Job-based parallel execution for efficiency
 
+```
+Results/{pipeline_flag}/
+├── {cancer_type}/
+│   └── {classification_mode}/
+│       └── {model_mode}_{filter_mode}/
+│           ├── {Classifier}Test.pkl
+│           ├── {Classifier}Model.pkl
+│           └── {Classifier}_all.json
+```
 ---
 
 ## Testing Pipeline Configuration
@@ -66,10 +75,12 @@ BEST_PARAMS_USED = False
 
 ### Filtering Strategies
 - **FilterMode.POST_T_TEST** - Statistical post-test filtering
+- **FilterMode.MULTISURF** - Select features using MultiSURF
+- **FilterMode.FILTER_BY_RFE** - Select features using recursive feature elimination
 - **FilterMode.EVERY_PROTEIN** - Using all available proteins
 
-The default test run uses cancer vs. healthy, Random Forest, no KDE, the full
-model and every protein, with the same configured hyperparameters for each
+The current test configuration uses cancer vs. healthy, Random Forest, no KDE,
+the full model and MultiSURF, with the same configured hyperparameters for each
 cancer type. Only the cancer type varies. Testing uses the selected filter;
 post-t-test filtering requires the corresponding feature file.
 
@@ -77,15 +88,65 @@ post-t-test filtering requires the corresponding feature file.
 
 ## Results Structure
 
+The [`Results/`](../Results/) directory stores outputs from different runs. A
+folder's name identifies the experiment that produced it; it does not mean that
+experiment is the current configuration. Existing files can be from earlier runs.
+
+```text
+Results/
+├── test/                         # Held-out test results and fitted models
+│   ├── Breast/cancer-healthy/
+│   │   ├── fullModel_all/
+│   │   └── fullModel_multisurf/
+│   └── cancer-healthy/
+│       └── fullModel_multisurf/  # Combined JSON across cancer types
+├── validation/                   # Feature elimination and parameter search
+│   ├── Breast/
+│   │   ├── cancer-healthy/
+│   │   │   ├── 0/feature_elimination/
+│   │   │   ├── 5_1_1/feature_elimination/
+│   │   │   ├── hyper_optimisation/
+│   │   │   └── 0/fullModel_all/
+│   │   ├── post_t_test/
+│   │   └── best_hyperparameters/
+│   ├── auc_summary.csv
+│   └── random_forest_parameter_summary.csv
+└── figures/
+    └── test/
+        ...
+    └── validation/
+        ...
+```
+
+`Breast` is an example; the same cancer-specific structure is used for the
+other cancer types and `pancancer`. Only combinations that have been run and
+saved will contain results.
+
+### Reading folder names
+
+| Path component | Meaning |
+|---|---|
+| `test`, `validation` | Test-split results or validation experiments. |
+| `Breast`, `pancancer`, etc. | Cancer type or the combined pan-cancer model. |
+| `cancer-healthy` | Classification task: cancer versus cancer-free. Other classification modes have different names. |
+| `fullModel`, `proteinsOnly` | The full set of proteins and non-protein inputs, or protein inputs only. |
+| `all`, `multisurf`, `postTTest`, `bestRfe` | All features, MultiSURF-selected features, post-t-test features, or features selected from RFE, respectively. These follow the model name, for example `fullModel_multisurf`. |
+| `0`, `5_1_1`, `5_1_4`, `5_4_1` | Validation KDE setting: `0` means no augmentation. The other names encode an augmentation factor of 5 followed by the class sampling weights; in cancer-versus-healthy runs the weights correspond to cancer-free and cancer. |
+
+Validation paths include the KDE setting where applicable; test paths do not
+include it. Test and figure paths therefore do not distinguish runs that differ
+only in KDE settings. Preserve outputs separately before rerunning a different
+configuration that would use the same path.
+
 ### Test Results Directory
 [Results/test/](../Results/test/)
 
-For each cancer type:
-```
-Results/test/{CancerType}/cancer-healthy/fullModel_all/
+For example, the current full-model MultiSURF configuration writes:
+```text
+Results/test/Breast/cancer-healthy/fullModel_multisurf/
   ├── RandomForestTest.pkl
   └── RandomForestModel.pkl
-Results/test/cancer-healthy/fullModel_all/RandomForest_all.json
+Results/test/cancer-healthy/fullModel_multisurf/RandomForest_all.json
 ```
 
 **Files Generated:**
@@ -106,7 +167,9 @@ Results/test/cancer-healthy/fullModel_all/RandomForest_all.json
       feature order.
 
   Test IDs, labels, and prediction rows share the same order. The tumor and
-  stage category mappings are stored in the pipeline cache.
+  stage category mappings are stored in the pipeline cache. The outer result
+  entry also contains `selected_feature_indices`: zero-based positions in the
+  original, unfiltered feature matrix, in model input order.
 - `RandomForest_all.json` is an array containing the results for every cancer
   type in the current run. Each entry has a `cancer_type` and the same result
   fields as the pickle; arrays are represented as JSON arrays and KDE methods
@@ -117,6 +180,35 @@ Results/test/cancer-healthy/fullModel_all/RandomForest_all.json
   Supply the same ordered, already encoded and filtered features used by the
   testing pipeline; data loading and categorical encoding are not included.
   Only load pickle files from trusted sources.
+
+### Validation Results Directory
+
+The layout under [`Results/validation/`](../Results/validation/) depends on the
+validation mode. For example, for Breast cancer versus healthy:
+
+| Mode or output | Example path | Contents |
+|---|---|---|
+| Recursive feature elimination | `Breast/cancer-healthy/0/feature_elimination/RFE_0_proteinsOnly.pkl` | RFE steps and their scores; a matching `.xlsx` provides a spreadsheet. Other KDE settings have their own folders. |
+| Post-t-test | `Breast/post_t_test/cancer-healthy_proteinsOnly_smallestSelected.xlsx` | Feature sets derived from RFE comparisons, including a union of selected features. |
+| Hyperparameter optimization | `Breast/cancer-healthy/hyper_optimisation/RandomForestValidation.pkl` | Parameter-search results, also saved as `.xlsx`. |
+| Best hyperparameters | `Breast/best_hyperparameters/best_hyperparameters.xlsx` | Best recorded parameter set per classifier and classification mode. |
+| Final validation (`NO_RFE`) | `Breast/cancer-healthy/0/fullModel_all/RandomForestValidation.pkl` | Validation results for the specified KDE, model and filter combination, also saved as `.xlsx`. |
+
+The root-level `auc_summary.csv` and `random_forest_parameter_summary.csv`
+contain aggregate summaries used in the comparisons below; they are not the
+per-model result files. Their presence does not imply they are regenerated by
+every pipeline run.
+
+### Figures Directory
+
+[`Results/figures/`](../Results/figures/) holds generated visualizations,
+separate from the model and result files. Test figures use
+`test/{cancer}/{classification}/{model}_{filter}/`, mirroring the test
+configuration. Typical files include an ROC `.jpg`, a confusion matrix `.jpg`
+and a sensitivities `.xlsx`. The figure script selects input files using its
+`figure_flag` and `model_filter`; changing the pipeline configuration alone does
+not automatically change which results are plotted. Validation figures use a
+separate validation path.
 
 ---
 
@@ -233,6 +325,46 @@ Extracted from test pipeline execution:
 - **Maximum AUC**: 1.0 (perfect classification on some cancer types with baseline)
 - **Trade-off analysis**: No KDE offers highest mean AUC; KDE variants offer better worst-case performance
 
+### AUC Summary By Model Classifier
+We evaluate four machine learning models for cancer classification:
+
+**Logistic Regression**
+- Simple linear model that estimates a decision boundary between healthy and cancer classes
+- Pros: Easy to interpret (each feature has one coefficient), performs well on biological data
+- Best when: Features are properly standardized
+![alt text](training_imgs/log_regression.png)
+
+**Multi-layer Perceptron (Neural Network)**
+- Neural network with hidden layers that can learn non-linear patterns
+- Pros: Can capture complex feature interactions, flexible architecture
+- Best when: You have large amounts of training data
+![alt text](training_imgs/MLP.png)
+
+**Random Forest (Default)**
+- Ensemble of many decision trees that vote on the final prediction
+- Pros: Resistant to overfitting, handles mixed data types and noisy features well
+- Best when: You need a robust model that works across different data scenarios
+![alt text](training_imgs/rand_forest.png)
+
+**Support Vector Machine**
+- Finds the best decision boundary between classes with maximum separation
+- Pros: Easy to interpret (depends only on support vectors), performs well on biological data, handles non-linear boundaries
+- Best when: You have high-dimensional data
+![alt text](training_imgs/svm.png)
+
+#### Performance Comparison
+
+We evaluated all four models on our cancer dataset:
+
+| Classifier | Average AUC Score |
+|-----------|--------------------|
+| Random Forest | 1.00 |
+| Support Vector Machine | 0.998 |
+| Logistic Regression | 0.908 |
+| Multi-layer Perceptron | 0.804 |
+
+**Result:** Random Forest achieved nearly perfect performance and was selected as the default model for the platform.
+
 ### Random Forest Hyperparameter Optimization Results
 #### Parameter Performance Comparison
 
@@ -291,6 +423,33 @@ Extracted from test pipeline execution:
 }
 ```
 Expected performance: ~0.983-0.989 mean AUC across all 9 cancer types
+
+### Feature Selection Optimization Results
+We desired to see if inputs can be narrowed down before training. There are different methods to identify the best subset of features:
+
+- **Univariate (ANOVA):** Tests each feature independently to see if it differs between cancer and healthy groups. Fast but ignores feature interactions.
+  ![alt text](training_imgs/univariate.png)
+- **MultiSURF (Selected):** A filter-based algorithm that ranks features based on how well they distinguish different classes in high-dimensional data. Specifically designed for genomic and biomedical datasets. Fast and effective.
+  ![alt text](training_imgs/multisurf.jpg)
+- **KDE-multiSURF:** An enhanced version of MultiSURF that uses Kernel Density Estimation for more accurate feature ranking on complex data distributions.
+  ![alt text](training_imgs/kde.png)
+- **Intersected:** Combines results from Univariate and MultiSURF to show only features that rank highly in both methods. Provides a conservative, robust feature selection.
+  ![alt text](training_imgs/intersected.png)
+**Result:** MultiSURF was selected as the default method because it balances speed, accuracy, and suitability for biomedical data.
+
+|Cancer type|Num Features Before|Num Features After|AUC all features| AUC Selected Features Only|
+|-|-|-|-|-|
+|Breast|43|18|0.9964|0.9920|
+|Colorectum|43|39|0.9959|0.9967|
+|Esophagus|43|21|0.9750|0.9792|
+|Liver|43|23|1.000|0.9993|
+|Lung|43|21|0.9964|0.9997|
+|Ovary|43|8|0.9991|0.9914|
+|Pancancer|43|32|0.9956|0.9952|
+|Pancreas|43|39|0.9931|0.9911|
+|Stomach|43|24|0.9770|0.9722|
+
+Since near to all results using multisurf feature selection were lower than the actual results, no feature selection was applied.
 
 ---
 
@@ -357,9 +516,6 @@ Each mode uses different configurations in `main_cancerseek.py` with appropriate
 - ✅ **Performance:** AUC scores from 0.68-1.0 (avg ~0.90)
 - ✅ **Features Generated:** ROC curves for all cancer types
 - ✅ **Cache System:** Efficient reuse of preprocessed data
-- ⚠️ **Known Issues:** 
-  - Label/prediction length mismatches in sensitivity calculations (non-critical)
-  - Xlsxwriter version requirement needs upgrading
 
 ---
 

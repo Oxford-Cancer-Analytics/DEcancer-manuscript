@@ -114,6 +114,7 @@ class ParameterSearch:
         y_data: np.ndarray,
         y_source: np.ndarray,
         y_stage: np.ndarray,
+        selected_feature_indices: Sequence[int] | None = None,
     ) -> None:
         """Sets instance variables for the data.
 
@@ -129,12 +130,22 @@ class ParameterSearch:
             The y source data.
         y_stage
             The y cancer stage data.
+        selected_feature_indices
+            Zero-based positions in the original, unfiltered feature matrix,
+            in the same order as the columns in ``x_data``. Defaults to all
+            columns of ``x_data``.
         """
+        if selected_feature_indices is None:
+            selected_feature_indices = range(x_data.shape[1])
+        if len(selected_feature_indices) != x_data.shape[1]:
+            raise ValueError("Selected feature indices must match the number of input columns.")
+
         self.sample_ids = sample_ids
         self.x_data = x_data
         self.y_data = y_data
         self.y_source = y_source
         self.y_stage = y_stage
+        self.selected_feature_indices = [int(index) for index in selected_feature_indices]
 
     def run_search(self) -> list[dict[str, Any]]:
         """Selection of hyperparameters and data splitting.
@@ -218,6 +229,7 @@ class ParameterSearch:
                 results.append(
                     {
                         "results": info,
+                        "selected_feature_indices": self.selected_feature_indices.copy(),
                         "feature_importances": feature_importances,
                         "auc": roc_auc,
                         "params": param_set,
@@ -269,6 +281,7 @@ class ParameterSearch:
                 results.append(
                     {
                         "results": folds,
+                        "selected_feature_indices": self.selected_feature_indices.copy(),
                         "feature_importances": feature_importances,
                         "auc": roc_auc,
                         "auc_sem": auc_sem,

@@ -133,11 +133,12 @@ class FilterMode(Enum):
 
     Filtering the proteins by what is chosen as the best
     during recursive feature elimination, selected via
-    t-test, or to use all proteins.
+    t-test, MultiSURF, or to use all proteins.
     """
 
     FILTER_BY_RFE = "bestRfe"
     POST_T_TEST = "postTTest"
+    MULTISURF = "multisurf"
     EVERY_PROTEIN = "all"
 
 
