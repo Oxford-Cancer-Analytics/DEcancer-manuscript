@@ -59,7 +59,7 @@ else:
             glob.glob("Results/test/*/*/*/*Test*.pkl"),
             [cancer_type.value for cancer_type in cancer_types],
             class_type="cancer-healthy",
-            model_filter=["fullModel_multisurf"],
+            model_filter=["fullModel_all"],
         )
         if figure_flag == FigureFlag.TEST
         else sort_files(
@@ -67,7 +67,7 @@ else:
                 glob.glob("Results/validation/*/*/0/*/*Validation*.pkl"),
                 [cancer_type.value for cancer_type in cancer_types],
                 class_type=["cancer-healthy"],
-                model_filter=["fullModel_multisurf"],
+                model_filter=["fullModel_all"],
             )
         )
     )
