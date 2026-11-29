@@ -9,6 +9,7 @@ $navItems = [
     'biomarkers' => ['Biomarkers',        'samples',   []],
     'predict'    => ['Predict',           'predict',   []],
     'trends'     => ['Trends',            'trends',    ['researcher', 'admin']],
+    'training'   => ['Training',          'weights',   ['researcher', 'admin']],
     'model'      => ['Model performance', 'model',     []],
     'about'      => ['About',             'about',     []],
 ];
@@ -38,6 +39,7 @@ function icon(string $name): string
         'about' => '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
         'users' => '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14a5 5 0 0 1 4.5 5"/>',
         'dna' => '<path d="M7 3c0 5 10 5 10 9s-10 4-10 9"/><path d="M17 3c0 5-10 5-10 9s10 4 10 9"/><path d="M8.5 6.5h7M8.5 17.5h7"/>',
+        'weights' => '<rect x="5" y="8" width="2" height="8" rx="0.5"/><rect x="7" y="6" width="2" height="12" rx="0.5"/><rect x="15" y="6" width="2" height="12" rx="0.5"/><rect x="17" y="8" width="2" height="8" rx="0.5"/><path d="M3 12h2M9 12h6M19 12h2"/>',
         'arrow' => '<path d="M5 12h14M13 6l6 6-6 6"/>',
     ];
     return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' . ($shapes[$name] ?? '') . '</svg>';
